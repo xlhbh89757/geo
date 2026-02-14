@@ -19,6 +19,16 @@ st.set_page_config(
     layout="wide"
 )
 
+# 初始化session_state
+if 'test_running' not in st.session_state:
+    st.session_state.test_running = False
+if 'login_confirmed' not in st.session_state:
+    st.session_state.login_confirmed = False
+if 'browser' not in st.session_state:
+    st.session_state.browser = None
+if 'questions' not in st.session_state:
+    st.session_state.questions = None
+
 # 标题
 st.title("🔍 GEO自动化测评工具")
 st.markdown("自动测评品牌在AI平台的曝光情况")
@@ -64,53 +74,52 @@ with tab1:
         try:
             parser = ExcelParser()
             questions = parser.parse(file_path)
+            st.session_state.questions = questions
 
             st.success(f"✅ 成功解析 {len(questions)} 条询问词")
 
             # 预览
             with st.expander("📋 预览询问词（前10条）"):
                 df_preview = pd.DataFrame(questions[:10])
-                st.dataframe(df_preview, use_container_width=True)
-
-            # 使用session_state管理测试流程状态
-            if 'test_running' not in st.session_state:
-                st.session_state.test_running = False
-            if 'login_confirmed' not in st.session_state:
-                st.session_state.login_confirmed = False
-            if 'browser' not in st.session_state:
-                st.session_state.browser = None
-
-            # 开始测试按钮
-            if not st.session_state.test_running:
-                if st.button("🚀 开始测试", type="primary"):
-                    st.session_state.test_running = True
-                    st.session_state.login_confirmed = False
-                    st.rerun()
-
-            # 测试流程
-            if st.session_state.test_running and not st.session_state.login_confirmed:
-                platform_config = PLATFORMS[platform_choice]
-                platform_name = platform_config['name']
-
-                st.info(f"📱 正在启动浏览器，请在浏览器窗口中手动登录 **{platform_name}**")
-                st.warning("⏳ 登录完成后，请点击下方按钮继续测试")
-
-                # 启动浏览器
-                if st.session_state.browser is None:
-                    browser = BrowserController(platform_config)
-                    browser.launch(headless=False)
-                    browser.navigate()
-                    st.session_state.browser = browser
-
-                if st.button("✅ 我已登录，继续测试"):
-                    st.session_state.login_confirmed = True
-                    st.rerun()
-
-            if st.session_state.test_running and st.session_state.login_confirmed:
-                run_test(questions, platform_choice)
+                st.dataframe(df_preview, width='stretch')
 
         except Exception as e:
             st.error(f"❌ 解析Excel失败: {e}")
+            st.stop()
+
+    # 测试流程控制（放在Excel解析的try/except之外）
+    if st.session_state.questions and not st.session_state.test_running:
+        if st.button("🚀 开始测试", type="primary"):
+            st.session_state.test_running = True
+            st.session_state.login_confirmed = False
+            st.rerun()
+
+    if st.session_state.test_running and not st.session_state.login_confirmed:
+        platform_config = PLATFORMS[platform_choice]
+        platform_name = platform_config['name']
+
+        st.info(f"📱 正在启动浏览器，请在浏览器窗口中手动登录 **{platform_name}**")
+
+        # 启动浏览器
+        if st.session_state.browser is None:
+            try:
+                browser = BrowserController(platform_config)
+                browser.launch(headless=False)
+                browser.navigate()
+                st.session_state.browser = browser
+            except Exception as e:
+                st.error(f"❌ 浏览器启动失败: {e}")
+                st.session_state.test_running = False
+                st.stop()
+
+        st.warning("⏳ 登录完成后，请点击下方按钮继续测试")
+
+        if st.button("✅ 我已登录，继续测试"):
+            st.session_state.login_confirmed = True
+            st.rerun()
+
+    if st.session_state.test_running and st.session_state.login_confirmed:
+        run_test(st.session_state.questions, platform_choice)
 
 with tab2:
     st.header("历史测试记录")
@@ -269,3 +278,4 @@ def run_test(questions, platform):
         st.session_state.browser = None
         st.session_state.test_running = False
         st.session_state.login_confirmed = False
+        st.session_state.questions = None
